@@ -15,6 +15,7 @@ The repository contains this file and the one-page PDF, and the deployed site se
 - Repository: `https://github.com/Prashant30-10/looplift-mvp`
 - Live product: `https://prashant30-10.github.io/looplift-mvp/`
 - One-page summary: `https://prashant30-10.github.io/looplift-mvp/output/pdf/looplift-one-page-summary.pdf`
+- Pitch deck: `https://prashant30-10.github.io/looplift-mvp/output/pptx/looplift-hackathon-pitch-deck.pptx`
 
 ## What is included
 
