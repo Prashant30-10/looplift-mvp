@@ -10,11 +10,11 @@
 
 ## Public links
 
-After publishing, replace the two placeholders below with the verified links. The repository will contain this file and the one-page PDF, and the deployed site will serve the app and the PDF.
+The repository contains this file and the one-page PDF, and the deployed site serves both the app and the PDF.
 
-- Repository: `PENDING_PUBLIC_REPOSITORY_URL`
-- Live product: `PENDING_PUBLIC_APP_URL`
-- One-page summary: `PENDING_PUBLIC_APP_URL/output/pdf/looplift-one-page-summary.pdf`
+- Repository: `https://github.com/Prashant30-10/looplift-mvp`
+- Live product: `https://prashant30-10.github.io/looplift-mvp/`
+- One-page summary: `https://prashant30-10.github.io/looplift-mvp/output/pdf/looplift-one-page-summary.pdf`
 
 ## What is included
 
