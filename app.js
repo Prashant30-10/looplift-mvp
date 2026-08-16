@@ -32,7 +32,7 @@ const queueSeed = [
   { id: 'queue-published', campaignId: 'five-pm', title: 'Cold coffee, no hurry', format: 'Instagram Feed', status: 'PUBLISHED', when: 'Synthetic demo history', state: 'published' }
 ];
 
-const storage = Object.fromEntries(['assets', 'reviews', 'queue', 'posts', 'captions', 'visuals', 'outcomes', 'socials', 'wording', 'settings', 'creative'].map(function(key) { return [key, APP_KEY + '-' + key]; }));
+const storage = Object.fromEntries(['assets', 'reviews', 'queue', 'posts', 'captions', 'visuals', 'outcomes', 'socials', 'wording', 'settings', 'creative', 'profiles'].map(function(key) { return [key, APP_KEY + '-' + key]; }));
 const CREATIVE_ENDPOINT = window.LOOPLIFT_CREATIVE_ENDPOINT || '/api/generate-campaign';
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -72,10 +72,57 @@ let outcomeLift = readJson(storage.outcomes, {});
 let socialConnections = readJson(storage.socials, {});
 let approvedWording = readJson(storage.wording, { postWork: false });
 let generatedCreative = readJson(storage.creative, {});
+const profileDefaults = { ownerName: 'Aarav Rao', guestName: 'Maya Eats' };
+let profiles = Object.assign({}, profileDefaults, readJson(storage.profiles, profileDefaults));
 let guestPreview = '';
 let chosenStars = 5;
 let activeQueueFilter = 'All';
 let editingAssetId = null;
+
+function normaliseDisplayName(value, fallback) { return String(value || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50) || fallback; }
+function profileInitials(name) { return normaliseDisplayName(name, '?').split(' ').filter(Boolean).map(function(part) { return part[0]; }).join('').slice(0, 2).toUpperCase() || '?'; }
+function profileNames() {
+  profiles.ownerName = normaliseDisplayName(profiles.ownerName, profileDefaults.ownerName);
+  profiles.guestName = normaliseDisplayName(profiles.guestName, profileDefaults.guestName);
+  return profiles;
+}
+function setSidebarProfile(selector, name, role) {
+  const profile = document.querySelector(selector); if (!profile) return;
+  const avatar = profile.querySelector('.avatar.soft'); if (avatar) avatar.textContent = profileInitials(name);
+  const details = avatar?.nextElementSibling; if (!details) return;
+  const roleText = details.querySelector('small') || document.createElement('small'); roleText.textContent = role;
+  const displayName = details.querySelector('.profile-name') || document.createElement('span'); displayName.className = 'profile-name'; displayName.style.display = 'block'; displayName.textContent = name;
+  details.replaceChildren(displayName, roleText);
+}
+function makeProfileField(labelText, inputId, value, onSave) {
+  const label = document.createElement('label'); label.textContent = labelText;
+  const input = document.createElement('input'); input.id = inputId; input.type = 'text'; input.maxLength = 50; input.autocomplete = 'name'; input.value = value;
+  input.addEventListener('change', onSave); label.append(input); return label;
+}
+function ensureProfileControls() {
+  const ownerName = document.getElementById('ownerDisplayName'); const restaurantName = document.getElementById('restaurantName');
+  if (!ownerName && restaurantName?.parentElement) restaurantName.parentElement.before(makeProfileField('Your display name', 'ownerDisplayName', profileNames().ownerName, saveSettings));
+  const guestControls = document.getElementById('guestProfileSettings'); const attributionOptions = document.getElementById('attributionOptions');
+  if (!guestControls && attributionOptions?.parentElement) {
+    const fieldset = document.createElement('fieldset'); fieldset.id = 'guestProfileSettings'; fieldset.className = 'attribution-options';
+    const legend = document.createElement('legend'); legend.textContent = 'YOUR CREATOR PROFILE';
+    const saveButton = document.createElement('button'); saveButton.type = 'button'; saveButton.className = 'outline'; saveButton.textContent = 'Save display name'; saveButton.addEventListener('click', saveGuestProfile);
+    const hint = document.createElement('small'); hint.textContent = 'Saved only in this browser demo. Public image credit is controlled below.';
+    fieldset.append(legend, makeProfileField('Your display name', 'guestDisplayName', profileNames().guestName, saveGuestProfile), saveButton, hint);
+    attributionOptions.before(fieldset);
+  }
+}
+function renderProfileNames() {
+  const names = profileNames(); ensureProfileControls();
+  setSidebarProfile('.sidebar > .sidebar-bottom .profile', names.ownerName, 'Owner');
+  setSidebarProfile('.guest-sidebar .profile', names.guestName, 'Guest creator');
+  const ownerInput = document.getElementById('ownerDisplayName'), guestInput = document.getElementById('guestDisplayName');
+  if (ownerInput) ownerInput.value = names.ownerName; if (guestInput) guestInput.value = names.guestName;
+  const creatorLead = document.querySelector('#creator .page-title .lead');
+  if (creatorLead) creatorLead.textContent = 'This demo profile keeps ' + names.guestName + '\u2019s submissions separate from owner controls. Production access would require signed-in accounts.';
+  const dashboardLabel = document.querySelector('#guestDashboard .eyebrow');
+  if (dashboardLabel) dashboardLabel.textContent = 'MY SUBMISSIONS · ' + names.guestName.toUpperCase();
+}
 
 let imageDbPromise = null;
 function imageDatabase() {
@@ -550,6 +597,10 @@ function previewGuestImage(input) {
   reader.readAsDataURL(file);
 }
 function updateAttribution() { const credit = document.querySelector('input[name="attribution"][value="credit"]')?.checked, handle = document.getElementById('creditHandle'); if (handle) { handle.disabled = !credit; handle.style.opacity = credit ? '1' : '.45'; } }
+function saveGuestProfile() {
+  profiles.guestName = normaliseDisplayName(document.getElementById('guestDisplayName')?.value, profileDefaults.guestName);
+  writeJson(storage.profiles, profiles); renderProfileNames(); toast('Guest display name saved for this browser demo.');
+}
 function resetGuestUpload() {
   guestPreview = ''; document.getElementById('guestImagePreview')?.remove(); document.querySelector('.upload-box')?.classList.remove('has-preview');
   document.getElementById('guestUploadIcon').textContent = '↑'; document.getElementById('guestUploadTitle').textContent = 'Choose a photo from your gallery'; document.getElementById('guestUploadHint').textContent = 'JPG or PNG, up to 3MB in this browser demo'; document.getElementById('guestChooseButton').textContent = 'Choose image';
@@ -600,10 +651,12 @@ function importReviews(input) {
 function approveWording() { approvedWording.postWork = true; writeJson(storage.wording, approvedWording); render(); toast('Owner-approved wording is now available in the Clock Out template.'); }
 function connectSocial(button, network) { socialConnections[network] = true; writeJson(storage.socials, socialConnections); renderSocials(); toast(network + ' connection simulated. Publishing still requires owner approval.'); }
 function saveSettings() {
+  profiles.ownerName = normaliseDisplayName(document.getElementById('ownerDisplayName')?.value, profileDefaults.ownerName);
+  writeJson(storage.profiles, profiles);
   const values = Object.fromEntries(Array.from(document.querySelectorAll('.settings-card input,.settings-card select,.settings-card textarea')).filter(function(field) { return field.id; }).map(function(field) { return [field.id, field.value]; }));
   writeJson(storage.settings, values); const settings = ownerSettings(), name = document.querySelector('.restaurant-switch b'), location = document.querySelector('.restaurant-switch small');
   if (name) name.textContent = settings.name; if (location) location.textContent = settings.location;
-  autoSelectToneVisuals(settings); render(); const goal = primaryGoal(settings);
+  renderProfileNames(); autoSelectToneVisuals(settings); render(); const goal = primaryGoal(settings);
   document.getElementById('learningTitle').textContent = 'Optimising for ' + goal[1] + '% ' + goal[0] + '.';
   document.getElementById('learningCopy').textContent = 'Scores now combine approved review evidence, your three-goal mix, ' + settings.channel + ' copy style, owner-confirmed tags, ' + settings.window + ' schedule, offer validity and public-content guardrails.';
   toast('Saved. Campaign scores, templates, visual eligibility and safety checks were refreshed.');
@@ -618,15 +671,17 @@ function restoreSettings() {
   Object.entries(readJson(storage.settings, {})).forEach(function(entry) { const field = document.getElementById(entry[0]); if (field) field.value = entry[1]; });
   applyGoalPriorities(); updateToneChoices(); const settings = ownerSettings(), name = document.querySelector('.restaurant-switch b'), location = document.querySelector('.restaurant-switch small');
   if (name) name.textContent = settings.name; if (location) location.textContent = settings.location;
+  renderProfileNames();
 }
 function syncSharedState() {
   uploadedAssets = readJson(storage.assets, []).map(normaliseAsset); reviews = readJson(storage.reviews, reviewSeed).map(normaliseReview); queue = readJson(storage.queue, queueSeed).map(normaliseQueue); postMetrics = readJson(storage.posts, postSeed);
-  selectedCaptions = readJson(storage.captions, {}); selectedVisuals = readJson(storage.visuals, {}); outcomeLift = readJson(storage.outcomes, {}); socialConnections = readJson(storage.socials, {}); approvedWording = readJson(storage.wording, { postWork: false }); generatedCreative = readJson(storage.creative, {});
+  selectedCaptions = readJson(storage.captions, {}); selectedVisuals = readJson(storage.visuals, {}); outcomeLift = readJson(storage.outcomes, {}); socialConnections = readJson(storage.socials, {}); approvedWording = readJson(storage.wording, { postWork: false }); generatedCreative = readJson(storage.creative, {}); profiles = Object.assign({}, profileDefaults, readJson(storage.profiles, profileDefaults));
   restoreSettings(); render(); hydrateAssetSources();
 }
 
 document.querySelectorAll('[data-view]').forEach(function(link) { link.addEventListener('click', function(event) { event.preventDefault(); showView(link.dataset.view); }); });
 window.addEventListener('storage', function(event) { if (Object.values(storage).includes(event.key)) syncSharedState(); });
+ensureProfileControls();
 restoreSettings();
 autoSelectToneVisuals(ownerSettings());
 pickStars(5);
