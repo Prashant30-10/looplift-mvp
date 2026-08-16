@@ -32,7 +32,8 @@ const queueSeed = [
   { id: 'queue-published', campaignId: 'five-pm', title: 'Cold coffee, no hurry', format: 'Instagram Feed', status: 'PUBLISHED', when: 'Synthetic demo history', state: 'published' }
 ];
 
-const storage = Object.fromEntries(['assets', 'reviews', 'queue', 'posts', 'captions', 'visuals', 'outcomes', 'socials', 'wording', 'settings'].map(function(key) { return [key, APP_KEY + '-' + key]; }));
+const storage = Object.fromEntries(['assets', 'reviews', 'queue', 'posts', 'captions', 'visuals', 'outcomes', 'socials', 'wording', 'settings', 'creative'].map(function(key) { return [key, APP_KEY + '-' + key]; }));
+const CREATIVE_ENDPOINT = window.LOOPLIFT_CREATIVE_ENDPOINT || '/api/generate-campaign';
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function readJson(key, fallback) { try { const saved = localStorage.getItem(key); return saved ? JSON.parse(saved) : clone(fallback); } catch { return clone(fallback); } }
@@ -70,6 +71,7 @@ let selectedVisuals = readJson(storage.visuals, {});
 let outcomeLift = readJson(storage.outcomes, {});
 let socialConnections = readJson(storage.socials, {});
 let approvedWording = readJson(storage.wording, { postWork: false });
+let generatedCreative = readJson(storage.creative, {});
 let guestPreview = '';
 let chosenStars = 5;
 let activeQueueFilter = 'All';
@@ -129,7 +131,7 @@ function persistAssets() {
 function persistState() {
   writeJson(storage.reviews, reviews); writeJson(storage.queue, queue); writeJson(storage.posts, postMetrics);
   writeJson(storage.captions, selectedCaptions); writeJson(storage.visuals, selectedVisuals); writeJson(storage.outcomes, outcomeLift);
-  writeJson(storage.socials, socialConnections); writeJson(storage.wording, approvedWording);
+  writeJson(storage.socials, socialConnections); writeJson(storage.wording, approvedWording); writeJson(storage.creative, generatedCreative);
 }
 function suggestedTags(asset) {
   if (asset.manualTags?.length) return normaliseTags(asset.manualTags);
@@ -175,17 +177,36 @@ function formatOffer(settings) {
   const group = !/group/i.test(settings.offer) && settings.offerMinimum > 1 ? ' for groups of ' + settings.offerMinimum + '+' : '';
   return settings.offer + group + (settings.offerDays ? ' · ' + settings.offerDays : '');
 }
+function toneContract(tone) {
+  const writing = tone.polish > 66 ? { label: 'refined', rules: ['polished and precise vocabulary', 'one concise sentence where possible', 'no emoji'] } : tone.polish < 34 ? { label: 'casual', rules: ['conversational vocabulary', 'friendly contractions are welcome', 'at most one restrained emoji'] } : { label: 'balanced', rules: ['clear, warm vocabulary', 'short readable sentences', 'no more than one restrained emoji'] };
+  const energy = tone.energy > 66 ? { label: 'energetic', rules: ['use active verbs', 'create gentle momentum', 'use a direct call to action'] } : tone.energy < 34 ? { label: 'calm', rules: ['use spacious, unhurried wording', 'avoid urgency', 'use a soft invitation'] } : { label: 'warm', rules: ['use welcoming language', 'keep the pace natural', 'use an inviting call to action'] };
+  const social = tone.social > 66 ? { label: 'social', rules: ['centre shared plans and groups', 'prefer group-moment imagery'] } : tone.social < 34 ? { label: 'intimate', rules: ['centre a personal pause or close detail', 'prefer close, quieter imagery'] } : { label: 'welcoming', rules: ['make room for familiar company', 'prefer approachable imagery'] };
+  return { writing: writing, energy: energy, social: social, summary: writing.label + ', ' + energy.label + ' and ' + social.label };
+}
+function tonePhrase(tone) {
+  const contract = toneContract(tone);
+  const writing = { refined: 'considered', casual: 'easygoing', balanced: 'warm' }[contract.writing.label];
+  const energy = { energetic: 'lively', calm: 'unhurried', warm: 'welcoming' }[contract.energy.label];
+  const social = { social: 'shareable', intimate: 'personal', welcoming: 'easy' }[contract.social.label];
+  return writing + ', ' + energy + ', ' + social + ' plans';
+}
+function goalCopy(settings) {
+  const goal = primaryGoal(settings)[0];
+  if (goal === 'groups') return 'Bring your people together';
+  if (goal === 'repeat') return 'Make room for your next familiar stop';
+  return 'Make a weekday catch-up part of the plan';
+}
 function channelCopy(campaign, settings) {
-  const tone = settings.voice.toLowerCase().replace(/[.!?]+$/g, ''), offer = formatOffer(settings);
+  const tone = tonePhrase(settings.tone), offer = formatOffer(settings);
   const offerText = offer ? ' ' + offer + '.' : '', cta = settings.cta ? ' ' + settings.cta + '.' : '';
   const lead = campaign.id === 'clock-out' && approvedWording.postWork ? 'Your post-work ritual, upgraded. ' : '';
   const templates = [
-    lead + tone + ' moments for ' + campaign.audience + ' in ' + settings.location + '.' + offerText + cta,
-    settings.cta + ' — ' + tone + ' plans for ' + campaign.audience + ' in ' + settings.location + '.' + offerText,
-    'Make room for ' + campaign.audience + ': ' + tone + ' energy at ' + settings.name + '.' + offerText + cta,
-    'The next catch-up starts at ' + settings.name + '. ' + tone + ' moments for ' + campaign.audience + '.' + offerText + cta,
-    'Bring the people you mean to see. ' + tone + ' plans for ' + campaign.audience + ' in ' + settings.location + '.' + offerText + cta,
-    'A small reason to gather: ' + tone + ' time at ' + settings.name + '.' + offerText + cta
+    lead + goalCopy(settings) + '. ' + tone + ' for ' + campaign.audience + ' in ' + settings.location + '.' + offerText + cta,
+    settings.cta + ' — ' + goalCopy(settings).toLowerCase() + ' with ' + tone + ' for ' + campaign.audience + '.' + offerText,
+    'Make room for ' + campaign.audience + ': ' + goalCopy(settings).toLowerCase() + ' at ' + settings.name + '.' + offerText + cta,
+    'The next catch-up starts at ' + settings.name + '. ' + tone + ' for ' + campaign.audience + '.' + offerText + cta,
+    'Bring the people you mean to see. ' + goalCopy(settings) + ' with ' + tone + ' in ' + settings.location + '.' + offerText + cta,
+    'A small reason to gather: ' + goalCopy(settings).toLowerCase() + ' at ' + settings.name + '.' + offerText + cta
   ];
   const tag = settings.location.split(',')[0].replace(/[^a-z0-9]/gi, '');
   if (settings.channel === 'LinkedIn') return templates.map(function(copy) { return settings.name + ' is creating better local team moments. ' + copy; });
@@ -223,16 +244,133 @@ function recommendation(campaign, settings) {
   return { asset: asset, captions: captions, index: index, caption: caption, blocked: blocked, expired: expired, schedulable: schedulable, evidence: evidence, score: Math.max(0, campaign.base + boost + visual + evidence * 2 + (outcomeLift[campaign.id] || 0) - blocked.length * 30 - (expired ? 18 : 0)), reason: evidence + ' approved review' + (evidence === 1 ? '' : 's') + ' · +' + boost + ' from your ' + goal[1] + '% ' + goal[0] + ' goal mix · +' + visual + ' tone/image fit · +' + (outcomeLift[campaign.id] || 0) + ' outcome signal' };
 }
 
+function approvedSignals(campaign) {
+  const signals = [];
+  reviews.filter(function(review) { return review.status === 'approved'; }).forEach(function(review) {
+    review.tags.forEach(function(tag) {
+      if (campaign.keywords.includes(tag) && !signals.includes(tag)) signals.push(tag);
+    });
+  });
+  return signals.slice(0, 8);
+}
+function creativeSignature(campaign, settings, rec) {
+  return JSON.stringify({
+    campaign: campaign.id,
+    goals: settings.goals,
+    tone: settings.tone,
+    name: settings.name,
+    location: settings.location,
+    cta: settings.cta,
+    offer: formatOffer(settings),
+    prohibited: settings.prohibited,
+    channel: settings.channel,
+    window: settings.window,
+    evidence: approvedSignals(campaign),
+    asset: rec.asset ? { id: rec.asset.id, source: rec.asset.source, tags: suggestedTags(rec.asset) } : null
+  });
+}
+function campaignBrief(campaign, settings, rec) {
+  const primary = primaryGoal(settings);
+  return {
+    version: 'looplift-creative-brief-v1',
+    brand: { name: settings.name, location: settings.location },
+    campaign: { id: campaign.id, internal_name: campaign.title, purpose: campaign.desc, audience: campaign.audience, recommended_format: channelFormat(campaign, settings) },
+    strategy: { primary_goal: primary[0], primary_goal_weight: primary[1], goal_weights: settings.goals, posting_window: settings.window, channel: settings.channel },
+    tone_contract: toneContract(settings.tone),
+    approved_review_signals: approvedSignals(campaign),
+    eligible_asset: rec.asset ? { id: rec.asset.id, source: rec.asset.source, tags: suggestedTags(rec.asset), freshness: 'fresh' } : null,
+    offer: formatOffer(settings),
+    guardrails: { required_cta: settings.cta, prohibited_words: settings.prohibited, owner_approval_required: true, only_approved_signals: true },
+    limitations: ['Draft only. Owner approval is required before scheduling.', 'Do not quote guest reviews or infer facts beyond this brief.', 'Do not treat AI concept visuals as eligible assets.']
+  };
+}
+function publicContentIssues(variant, settings) {
+  const publicText = [variant.caption, (variant.hashtags || []).join(' '), variant.call_to_action].join(' ').toLowerCase();
+  const issues = settings.prohibited.filter(function(word) { return word && publicText.includes(word.toLowerCase()); }).map(function(word) { return 'contains prohibited word “' + word + '”'; });
+  const unsupportedClaim = /\b(best|cheapest|guaranteed|#1|number\s*one|top[-\s]?rated|award[-\s]?winning|perfect)\b/i;
+  if (unsupportedClaim.test(publicText)) issues.push('contains an unsupported promotional claim');
+  if (String(variant.call_to_action || '').trim().toLowerCase() !== String(settings.cta || '').trim().toLowerCase()) issues.push('changes the owner-approved CTA');
+  if (String(variant.caption || '').length > 280) issues.push('caption is longer than 280 characters');
+  return issues;
+}
+function normaliseCreativeVariant(value, settings) {
+  const variant = {
+    internal_name: String(value?.internal_name || '').trim().slice(0, 80),
+    caption: String(value?.caption || '').trim().replace(/\s+/g, ' ').slice(0, 280),
+    hashtags: Array.isArray(value?.hashtags) ? value.hashtags.map(function(tag) { return String(tag).trim().replace(/\s+/g, ''); }).filter(function(tag) { return /^#[a-z0-9_]{2,40}$/i.test(tag); }).slice(0, 5) : [],
+    call_to_action: String(value?.call_to_action || '').trim().slice(0, 100),
+    visual_direction: String(value?.visual_direction || '').trim().slice(0, 180),
+    owner_note: String(value?.owner_note || '').trim().slice(0, 180)
+  };
+  if (!variant.internal_name || !variant.caption || variant.hashtags.length < 3 || !variant.call_to_action || !variant.visual_direction || !variant.owner_note) throw new Error('The creative response was incomplete, so LoopLift kept the controlled template.');
+  const issues = publicContentIssues(variant, settings);
+  if (issues.length) throw new Error('The creative response failed safety checks: ' + issues.join('; ') + '.');
+  return variant;
+}
+function generatedCreativeFor(campaign, settings, rec) {
+  const saved = generatedCreative[campaign.id];
+  if (!saved || saved.signature !== creativeSignature(campaign, settings, rec) || !Array.isArray(saved.variants) || !saved.variants.length) return null;
+  const selected = Math.min(Number(saved.selected) || 0, saved.variants.length - 1);
+  try { return { variant: normaliseCreativeVariant(saved.variants[selected], settings), index: selected, count: saved.variants.length, generatedAt: saved.generatedAt }; } catch { return null; }
+}
+function campaignContent(campaign, settings, rec) {
+  const generated = generatedCreativeFor(campaign, settings, rec);
+  if (!generated) return { source: 'controlled', caption: rec.caption, hashtags: [], call_to_action: settings.cta, visual_direction: settings.tone.visual, owner_note: 'Deterministic fallback template. Generate an AI draft to explore controlled creative variants.' };
+  const variant = generated.variant;
+  return { source: 'llm', caption: variant.caption + '\n\n' + variant.hashtags.join(' '), hashtags: variant.hashtags, call_to_action: variant.call_to_action, visual_direction: variant.visual_direction, owner_note: variant.owner_note, index: generated.index, count: generated.count };
+}
+let generatingCreative = {};
+async function generateCreative(campaignId) {
+  const settings = ownerSettings(), campaign = campaigns.find(function(item) { return item.id === campaignId; });
+  if (!campaign || generatingCreative[campaignId]) return;
+  const rec = recommendation(campaign, settings);
+  if (rec.blocked.length || rec.expired) { toast('Resolve public-copy guardrails or the expired offer before generating a draft.'); return; }
+  generatingCreative[campaignId] = true; renderCampaigns();
+  try {
+    const response = await fetch(CREATIVE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brief: campaignBrief(campaign, settings, rec) }) });
+    const text = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(text); } catch {
+      if (!response.ok) throw new Error([404, 405, 501].includes(response.status) ? 'Creative generation is not configured for this static deployment.' : 'The creative service is temporarily unavailable.');
+      throw new Error('The creative service returned an unreadable response.');
+    }
+    if (!response.ok) throw new Error(payload?.error || 'The creative service could not generate a draft.');
+    if (!Array.isArray(payload?.variants) || payload.variants.length < 1) throw new Error('The creative service did not return any usable variants.');
+    const variants = payload.variants.slice(0, 3).map(function(variant) { return normaliseCreativeVariant(variant, settings); });
+    generatedCreative[campaignId] = { signature: creativeSignature(campaign, settings, rec), variants: variants, selected: 0, generatedAt: Date.now() };
+    writeJson(storage.creative, generatedCreative);
+    toast('Three AI creative drafts passed LoopLift’s local safety checks. Owner review is still required.');
+  } catch (error) {
+    toast((error?.message || 'Creative generation is unavailable.') + ' The controlled template remains active.');
+  } finally {
+    delete generatingCreative[campaignId]; renderCampaigns();
+  }
+}
+function chooseGeneratedVariant(campaignId) {
+  const saved = generatedCreative[campaignId];
+  if (!saved?.variants?.length) return;
+  saved.selected = ((Number(saved.selected) || 0) + 1) % saved.variants.length;
+  writeJson(storage.creative, generatedCreative); renderCampaigns(); toast('Showing AI draft ' + (saved.selected + 1) + ' of ' + saved.variants.length + '.');
+}
+function useControlledTemplate(campaignId) {
+  delete generatedCreative[campaignId];
+  writeJson(storage.creative, generatedCreative); renderCampaigns(); toast('Controlled template restored.');
+}
+
 function renderCampaigns() {
   const settings = ownerSettings(), grid = document.getElementById('campaignGrid');
   if (!grid) return;
   const ranked = campaigns.map(function(campaign) { return { campaign: campaign, rec: recommendation(campaign, settings) }; }).sort(function(a, b) { return b.rec.score - a.rec.score; });
   grid.innerHTML = ranked.map(function(item, position) {
-    const campaign = item.campaign, rec = item.rec, blocked = rec.blocked.length || rec.expired || !rec.schedulable;
+    const campaign = item.campaign, rec = item.rec, content = campaignContent(campaign, settings, rec), hasAiDraft = content.source === 'llm', blocked = rec.blocked.length || rec.expired || !rec.schedulable;
     const message = rec.expired ? 'Blocked: the configured offer has expired. Update the expiry before approval.' : rec.blocked.length ? 'Blocked: public caption/hashtags contain prohibited word' + (rec.blocked.length > 1 ? 's' : '') + ' “' + escapeHtml(rec.blocked.join(', ')) + '”.' : 'An approved, unused restaurant or guest image is needed before this campaign can be scheduled.';
     const style = rec.asset ? "background-image:linear-gradient(0deg,#15221c99,transparent),url('" + rec.asset.src + "')" : 'background-image:linear-gradient(135deg,#283d37,#718157)';
     const label = rec.asset ? (isRecent(rec.asset.id) ? 'RECENTLY PUBLISHED · NEW PHOTO NEEDED' : (rec.asset.source === 'guest' ? 'CREATOR-APPROVED' : 'OWNER-OWNED') + ' · FRESH ASSET') : 'VISUAL NEEDED · CONCEPTS STAY PRIVATE';
-    return '<article class="campaign ' + (position === 0 ? 'featured' : '') + '"><div class="campaign-image" style="' + style + '"><span>' + label + '</span></div><div class="campaign-body"><div class="campaign-top"><small>' + (position === 0 ? 'TOP RECOMMENDATION · ' : '') + escapeHtml(campaign.type) + '</small><b class="score">' + rec.score + ' / 100</b></div><h2>' + escapeHtml(campaign.title) + '</h2><p>' + escapeHtml(campaign.desc) + '</p><div class="campaign-copy"><small>' + escapeHtml(settings.channel) + ' · TEMPLATE ' + (rec.index + 1) + '/' + rec.captions.length + ' · ' + escapeHtml(settings.voice) + '</small><p>' + escapeHtml(rec.caption) + '</p><span>Recommended schedule: ' + escapeHtml(settings.window) + '</span></div>' + (blocked ? '<div class="guardrail">' + message + '</div>' : '<div class="reason">✦ ' + escapeHtml(rec.reason) + '<br><span>' + escapeHtml(channelFormat(campaign, settings)) + ' · CTA: ' + escapeHtml(settings.cta) + '</span></div>') + '<div class="campaign-actions"><button class="primary" ' + (blocked ? 'disabled' : '') + ' onclick="approveCampaign(\'' + campaign.id + '\')">' + (blocked ? 'Needs an approved photo' : 'Approve & schedule') + '</button><button class="outline" onclick="chooseCaption(\'' + campaign.id + '\')">Try another template</button></div><button class="visual-toggle" onclick="chooseVisual(\'' + campaign.id + '\')">Choose a different approved visual</button></div></article>';
+    const copyLabel = hasAiDraft ? 'AI DRAFT ' + (content.index + 1) + '/' + content.count + ' · VALIDATED · OWNER REVIEW REQUIRED' : escapeHtml(settings.channel) + ' · CONTROLLED TEMPLATE ' + (rec.index + 1) + '/' + rec.captions.length + ' · ' + escapeHtml(settings.voice);
+    const copyDetails = hasAiDraft ? '<span class="creative-detail">Visual direction: ' + escapeHtml(content.visual_direction) + '<br>Owner-only note: ' + escapeHtml(content.owner_note) + '</span>' : '<span>Recommended schedule: ' + escapeHtml(settings.window) + '</span>';
+    const generateDisabled = (rec.blocked.length || rec.expired || generatingCreative[campaign.id]) ? 'disabled' : '';
+    const creativeActions = hasAiDraft ? '<button class="text-button ai-action" onclick="chooseGeneratedVariant(\'' + campaign.id + '\')">Show next AI draft →</button><button class="text-button ai-action" onclick="useControlledTemplate(\'' + campaign.id + '\')">Use controlled template</button>' : '<button class="text-button ai-action" ' + generateDisabled + ' onclick="generateCreative(\'' + campaign.id + '\')">' + (generatingCreative[campaign.id] ? 'Generating AI drafts…' : 'Generate AI drafts ✦') + '</button>';
+    return '<article class="campaign ' + (position === 0 ? 'featured' : '') + '"><div class="campaign-image" style="' + style + '"><span>' + label + '</span></div><div class="campaign-body"><div class="campaign-top"><small>' + (position === 0 ? 'TOP RECOMMENDATION · ' : '') + escapeHtml(campaign.type) + '</small><b class="score">' + rec.score + ' / 100</b></div><h2>' + escapeHtml(campaign.title) + '</h2><p>' + escapeHtml(campaign.desc) + '</p><div class="campaign-copy"><small>' + copyLabel + '</small><p>' + escapeHtml(content.caption) + '</p>' + copyDetails + '</div>' + (blocked ? '<div class="guardrail">' + message + '</div>' : '<div class="reason">✦ ' + escapeHtml(rec.reason) + '<br><span>' + escapeHtml(channelFormat(campaign, settings)) + ' · CTA: ' + escapeHtml(content.call_to_action) + '</span></div>') + '<div class="campaign-actions"><button class="primary" ' + (blocked ? 'disabled' : '') + ' onclick="approveCampaign(\'' + campaign.id + '\')">' + (blocked ? 'Needs an approved photo' : 'Approve & schedule') + '</button><button class="outline" onclick="chooseCaption(\'' + campaign.id + '\')">Try another template</button></div><div class="creative-actions">' + creativeActions + '</div><button class="visual-toggle" onclick="chooseVisual(\'' + campaign.id + '\')">Choose a different approved visual</button></div></article>';
   }).join('');
 }
 function renderReviewList() {
@@ -272,7 +410,7 @@ function renderQueue(filter) {
   const target = document.getElementById('queueList');
   if (!target) return;
   const shown = activeQueueFilter === 'All' ? queue : queue.filter(function(item) { return item.status === activeQueueFilter.toUpperCase(); });
-  target.innerHTML = shown.map(function(item) { return '<div class="queue-item"><div class="queue-thumb"></div><div><b>' + escapeHtml(item.title) + '</b><small>' + escapeHtml(item.format) + '</small></div><span class="status ' + escapeHtml(item.state) + '">' + escapeHtml(item.status) + '</span><small>' + escapeHtml(item.when) + '</small><button class="outline" onclick="toast(\'' + escapeHtml(item.title) + ': ' + escapeHtml(item.status.toLowerCase()) + '\')">View</button></div>'; }).join('') || '<p class="empty">No campaigns in this status yet.</p>';
+  target.innerHTML = shown.map(function(item) { const creative = item.creativeSource === 'llm' ? 'AI draft · owner approved' : 'Controlled template'; return '<div class="queue-item"><div class="queue-thumb"></div><div><b>' + escapeHtml(item.title) + '</b><small>' + escapeHtml(item.format) + ' · ' + creative + '</small>' + (item.caption ? '<small class="queue-caption">' + escapeHtml(item.caption) + '</small>' : '') + '</div><span class="status ' + escapeHtml(item.state) + '">' + escapeHtml(item.status) + '</span><small>' + escapeHtml(item.when) + '</small><button class="outline" onclick="toast(\'' + escapeHtml(item.title) + ': ' + escapeHtml(item.status.toLowerCase()) + '\')">View</button></div>'; }).join('') || '<p class="empty">No campaigns in this status yet.</p>';
   document.querySelectorAll('.queue-tabs button').forEach(function(button) { button.classList.toggle('selected', button.textContent.trim() === activeQueueFilter); });
 }
 function renderPerformance() {
@@ -341,11 +479,12 @@ function approveCampaign(campaignId) {
   const settings = ownerSettings(), campaign = campaigns.find(function(item) { return item.id === campaignId; }); if (!campaign) return;
   const rec = recommendation(campaign, settings);
   if (rec.blocked.length || rec.expired || !rec.schedulable) { toast('This campaign needs an approved unused image and clear guardrails before scheduling.'); return; }
+  const content = campaignContent(campaign, settings, rec);
   const existing = queue.find(function(item) { return item.campaignId === campaignId && ['DRAFT', 'SCHEDULED'].includes(item.status); });
-  const item = { id: existing?.id || makeId('queue'), campaignId: campaignId, title: campaign.title, format: channelFormat(campaign, settings), status: 'SCHEDULED', when: settings.window, state: 'scheduled' };
+  const item = { id: existing?.id || makeId('queue'), campaignId: campaignId, title: campaign.title, format: channelFormat(campaign, settings), caption: content.caption, creativeSource: content.source, status: 'SCHEDULED', when: settings.window, state: 'scheduled' };
   queue = existing ? queue.map(function(entry) { return entry.id === existing.id ? item : entry; }) : [item].concat(queue);
   const previous = postMetrics.find(function(post) { return post.campaignId === campaignId && post.status === 'scheduled'; });
-  const post = { id: previous?.id || makeId('post'), campaignId: campaignId, title: campaign.title, theme: campaign.type.toLowerCase(), format: channelFormat(campaign, settings), assetId: rec.asset.id, status: 'scheduled', isDemo: false, publishedAt: null, reached: 0, clicks: 0, claims: 0 };
+  const post = { id: previous?.id || makeId('post'), campaignId: campaignId, title: campaign.title, theme: campaign.type.toLowerCase(), format: channelFormat(campaign, settings), assetId: rec.asset.id, caption: content.caption, creativeSource: content.source, status: 'scheduled', isDemo: false, publishedAt: null, reached: 0, clicks: 0, claims: 0 };
   postMetrics = previous ? postMetrics.map(function(entry) { return entry.id === previous.id ? post : entry; }) : [post].concat(postMetrics);
   persistState(); render(); showView('queue'); toast(campaign.title + ' is scheduled. It will not publish automatically.');
 }
@@ -482,7 +621,7 @@ function restoreSettings() {
 }
 function syncSharedState() {
   uploadedAssets = readJson(storage.assets, []).map(normaliseAsset); reviews = readJson(storage.reviews, reviewSeed).map(normaliseReview); queue = readJson(storage.queue, queueSeed).map(normaliseQueue); postMetrics = readJson(storage.posts, postSeed);
-  selectedCaptions = readJson(storage.captions, {}); selectedVisuals = readJson(storage.visuals, {}); outcomeLift = readJson(storage.outcomes, {}); socialConnections = readJson(storage.socials, {}); approvedWording = readJson(storage.wording, { postWork: false });
+  selectedCaptions = readJson(storage.captions, {}); selectedVisuals = readJson(storage.visuals, {}); outcomeLift = readJson(storage.outcomes, {}); socialConnections = readJson(storage.socials, {}); approvedWording = readJson(storage.wording, { postWork: false }); generatedCreative = readJson(storage.creative, {});
   restoreSettings(); render(); hydrateAssetSources();
 }
 

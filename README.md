@@ -33,6 +33,24 @@ This is a static prototype, so it does not implement sign-in or server-side auth
 
 Review insights use three visible synthetic sample reviews for Juniper & Co.; these represent a larger fictional demo pattern. No third-party review data was used or committed. The precise source and restrictions are documented in `DATA_USAGE.md`.
 
+## Optional LLM creative generation
+
+LoopLift now has a hybrid creative path. Its browser-side scoring, asset eligibility, freshness rule, owner approval rule, and prohibited-word check remain deterministic. The LLM is used only to create three caption/hashtag/visual-direction drafts from a constrained campaign brief.
+
+The brief sends only the selected campaign, configured goal weights, tone contract, approved **review themes** (not review text), eligible asset tags (not image bytes), offer, channel, CTA, and public-content guardrails. The API and browser both validate the returned drafts. Any prohibited word, unsupported promotional claim, altered CTA, malformed hashtag set, or incomplete response is rejected; the deterministic template stays active. An AI draft is visibly marked as an owner-review draft and still cannot be scheduled without an approved, fresh authentic image.
+
+### Deploy the creative endpoint
+
+`api/generate-campaign.js` is a dependency-free Node serverless function compatible with Vercel’s `api/` convention. Deploy this repository to a serverless host, then set these server-side environment variables from `.env.example`:
+
+- `OPENAI_API_KEY` — required and never exposed to the browser.
+- `OPENAI_MODEL` — optional; defaults to `gpt-5.6-luna` for cost-conscious creative generation.
+- `ALLOWED_ORIGIN` — set to the exact static-site origin when the frontend is hosted separately, for example `https://prashant30-10.github.io`.
+
+The included `creative-config.js` automatically sends the GitHub Pages frontend to the deployed Vercel endpoint and lets the Vercel frontend use its same-origin function. To use another API host, set `window.LOOPLIFT_CREATIVE_ENDPOINT` before `app.js` loads.
+
+The endpoint uses the OpenAI Responses API with strict JSON-schema output. Keep the key in a server environment variable: API keys must not be exposed in browser code. See the official [OpenAI API quickstart](https://platform.openai.com/docs/quickstart/make-your-first-api-request) and [API key guidance](https://platform.openai.com/docs/api-reference/introduction?lang=node.js).
+
 ## AI concept image policy
 
 `assets/ai-rooftop-concept.png`, `assets/ai-coffee-concept.png`, and `assets/ai-celebration-concept.png` were generated with OpenAI's built-in image generation tool for the MVP. They are shown only as **AI concept visuals · demo only** and are not eligible for customer-facing publishing or scheduling. They must be replaced by restaurant-owned or creator-approved imagery before production use.
